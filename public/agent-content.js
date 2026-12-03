@@ -166,13 +166,35 @@ const UI_VOCABULARY = new Set((
   'gif document photo camera group community channel channels update updates contact contacts ' +
   'start stop cancel confirm submit save edit add more options info help account sign login ' +
   'logout download upload share copy link view show hide select all none page tab window ' +
-  'button textbox list item row cell dialog input label placeholder google gmail whatsapp'
+  'button textbox list item row cell dialog input label placeholder'
 ).split(' '))
+
+// The site's own name is interface too (an app header is not a contact). It is read from
+// the page itself -- host labels plus the application-name / og:site_name meta tags --
+// so the engine never lists product names (gate G2) and works on any site.
+const HOST_NOISE = new Set(['www', 'web', 'app', 'm', 'com', 'org', 'net', 'co', 'in', 'io'])
+let siteTokensCache = null
+function siteNameTokens() {
+  if (siteTokensCache) return siteTokensCache
+  const words = []
+  try {
+    words.push(...location.hostname.toLowerCase().split('.'))
+    for (const selector of ['meta[name="application-name"]', 'meta[property="og:site_name"]']) {
+      const content = document.querySelector(selector)?.getAttribute('content')
+      if (content) words.push(...content.toLowerCase().split(/[^a-z]+/))
+    }
+  } catch {
+    // No page context (unit tests): only the fixed vocabulary applies
+  }
+  siteTokensCache = new Set(words.filter((w) => w && !HOST_NOISE.has(w)))
+  return siteTokensCache
+}
 
 function looksLikeUiChrome(match) {
   const tokens = String(match).toLowerCase().split(/[^a-z]+/).filter(Boolean)
   if (!tokens.length) return true
-  return tokens.some((t) => UI_VOCABULARY.has(t))
+  const site = siteNameTokens()
+  return tokens.some((t) => UI_VOCABULARY.has(t) || site.has(t))
 }
 
 // Words the operator used in their own command. Redacting these would make the

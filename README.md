@@ -145,7 +145,7 @@ npm run server
 Every push and pull request runs [CI](.github/workflows/ci.yml): ESLint with zero warnings, TypeScript, Vitest and the production build of the extension (packaged as a downloadable zip), Ruff and pytest for the server on Python 3.11 and 3.13, the architectural gates, `npm audit` and `pip-audit`, plus CodeQL.
 
 ```bash
-npm run lint && npm test          # extension: 182 Vitest unit & characterization tests
+npm run lint && npm test          # extension: 185 Vitest unit & characterization tests
 npm run test:py                   # server: 211 pytest tests (policy, privacy, security, sessions)
 npm run gates                     # the architectural gates below
 npm run build                     # production extension in dist/
@@ -157,7 +157,7 @@ Pushing a tag such as `v2.1.0` builds the extension and attaches the zip to a Gi
 
 ## The 12 Zero-Pretence Gates
 
-The gates in [`scripts/check_gates.py`](scripts/check_gates.py) are grep-enforced architectural invariants, not an honour system. CI runs them on every push; today 11 of 12 pass. G2 still flags one line: the content script's list of UI words to ignore when reading contact names includes three app names.
+The gates in [`scripts/check_gates.py`](scripts/check_gates.py) are grep-enforced architectural invariants, not an honour system. CI runs all 12 on every push and fails the build if any regresses.
 
 | Gate | Name | Architectural Invariant |
 | :--- | :--- | :--- |
@@ -210,7 +210,7 @@ The gates in [`scripts/check_gates.py`](scripts/check_gates.py) are grep-enforce
 │   ├── widgets/settings/          # Engine selection & connection drawer
 │   ├── features/agent-runner/     # WebSocket client & event stream narration
 │   ├── shared/                    # Types, storage, and utility libraries
-│   └── test/                      # Vitest suite & golden fixtures (182 tests)
+│   └── test/                      # Vitest suite & golden fixtures (185 tests)
 └── scripts/
     ├── check_gates.py             # Architectural gate checks (run in CI)
     └── generate-icons.mjs         # Extension icon generator
