@@ -14,8 +14,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from . import config
+from . import config, logs
 from .events import bus
+
+log = logs.get("llm")
 
 
 # --- one connection pool for the whole process -----------------------------
@@ -501,6 +503,7 @@ async def call(role: str, system: str, user: str,
             raw, model = await provider.complete(role, system, user)
             parsed = parse_json(raw)
         except Exception as exc:  # noqa: BLE001 - report every provider failure
+            log.warning("provider %s failed (%s), trying the next one", provider.name, type(exc).__name__)
             errors.append("%s: %s" % (provider.name, exc))
             continue
         latency_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -573,6 +576,7 @@ async def call_vision(role: str, system: str, user: str, image_b64: str,
             raw, model = await provider.complete(role, system, user, image_b64=image_b64)
             parsed = parse_json(raw)
         except Exception as exc:  # noqa: BLE001 - every rung's failure is reportable
+            log.warning("provider %s failed (%s), trying the next one", provider.name, type(exc).__name__)
             errors.append("%s: %s" % (provider.name, exc))
             continue
         await bus.emit("MODEL_CALL_COMPLETED", {

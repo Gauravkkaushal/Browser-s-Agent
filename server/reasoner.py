@@ -559,7 +559,6 @@ async def propose(
     if raw is None:
         raise last_error if last_error else llm.ModelError("reasoner produced nothing")
 
-    user = build(0)
     try:
         action = ActionProposal.model_validate(raw)
     except ValidationError as exc:

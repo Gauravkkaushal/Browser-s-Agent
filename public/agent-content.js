@@ -1400,7 +1400,7 @@ function walk() {
     } catch (e) {
       continue
     }
-    // A file input is almost always hidden behind a styled button (WhatsApp's
+    // A file input is almost always hidden behind a styled button (a chat app's
     // attach menu, Moodle's drop zone), yet it is the only thing upload_file can
     // set. CDP fills a hidden one fine, so keep it even when nothing stands in.
     const fileInput = el.tagName === 'INPUT' && (el.getAttribute('type') || '').toLowerCase() === 'file'

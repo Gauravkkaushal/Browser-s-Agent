@@ -1,5 +1,6 @@
 """Runtime configuration, loaded from .env."""
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -8,6 +9,15 @@ load_dotenv()
 
 PORT = int(os.getenv("PORT", "8787"))
 HOST = os.getenv("HOST", "127.0.0.1")
+
+# Browser origins allowed to call the HTTP API. By default: any Chrome extension
+# (unpacked IDs change per machine) and pages served from this computer. Set
+# EXTENSION_ID to accept only your installed build of NetraShield.
+EXTENSION_ID = os.getenv("EXTENSION_ID", "").strip()
+ALLOWED_ORIGINS = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+ALLOWED_ORIGIN_REGEX = (
+    r"^chrome-extension://%s$" % re.escape(EXTENSION_ID) if EXTENSION_ID else r"^chrome-extension://[a-p]{32}$"
+) + r"|^https?://(127\.0\.0\.1|localhost)(:\d+)?$"
 
 # Gemini reasons by default. `ollama` is NOT in the default chain: its
 # available() check is unconditional, so listing it means it gets tried, and a

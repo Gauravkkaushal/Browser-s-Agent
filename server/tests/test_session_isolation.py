@@ -41,7 +41,7 @@ def test_private_http_endpoints_require_a_bearer_token():
 def test_http_task_lists_are_scoped_to_the_authenticated_installation():
     client = TestClient(app)
     runtime_a = runtimes.get(TOKEN_A)
-    runtime_b = runtimes.get(TOKEN_B)
+    runtimes.get(TOKEN_B)  # B exists too, so isolation is actually tested
     with runtime_a.activate():
         runtime_a.registry.create("private task belonging to A")
 

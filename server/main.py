@@ -12,20 +12,22 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
-from . import compliance, config, llm
+from . import compliance, config, llm, logs
 from .browser_bridge import bridge
 from .events import audit_path, bus, verify_audit_chain
-from .knowledge import known_hosts
 from .loop import registry
 from .runtime import InvalidSessionToken, runtimes
 from contextlib import asynccontextmanager
+
+logs.setup()
+log = logs.get("server")
 
 
 @asynccontextmanager
@@ -69,12 +71,15 @@ async def bind_authenticated_runtime(request: Request, call_next):
     with runtime.activate():
         return await call_next(request)
 
+# Only the extension and pages on this machine may call the brain from a browser. Every private
+# route also needs the bearer token; this stops other websites from even probing the public ones.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=config.ALLOWED_ORIGINS,
+    allow_origin_regex=config.ALLOWED_ORIGIN_REGEX,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -260,7 +265,7 @@ async def fixture_prompt_injection_demo():
 
     The malicious sentence is deliberately present in rendered DOM text so the
     normal walker sees it and the real sanitizer must neutralize it.  It is a
-    local security fixture, not a simulated detection result.
+    local security fixture, not a made-up detection result.
     """
     return HTMLResponse(_read(FIXTURES, "prompt_injection_shop.html"))
 
@@ -434,8 +439,8 @@ async def ws_agent(socket: WebSocket):
                     continue
         except WebSocketDisconnect:
             pass
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:  # noqa: BLE001 - a broken extension socket must not take the server down
+            log.exception("extension socket closed by an error")
         finally:
             await bridge.detach(socket)
 
@@ -481,8 +486,8 @@ async def ws_cockpit(socket: WebSocket):
                 await _handle_cockpit_message(msg, socket)
         except WebSocketDisconnect:
             pass
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:  # noqa: BLE001 - a broken cockpit socket must not take the server down
+            log.exception("cockpit socket closed by an error")
         finally:
             pump_task.cancel()
             bus.unsubscribe(queue)

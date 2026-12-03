@@ -6,7 +6,7 @@ about to be marked present or absent rather than just naming the button.
 from __future__ import annotations
 
 from server.policy import evaluate, redact_preview
-from server.schemas import ActionProposal, InteractiveElement, Observation, PageState
+from server.schemas import ActionProposal, InteractiveElement, Observation
 
 from .test_engine import act, el, obs
 
