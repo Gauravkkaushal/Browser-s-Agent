@@ -8,6 +8,10 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # typescript-eslint supports TypeScript < 6.1 only; revisit when it supports 7
+      - dependency-name: typescript
+        versions: ['>=7']
     commit-message:
       prefix: deps(extension)
 

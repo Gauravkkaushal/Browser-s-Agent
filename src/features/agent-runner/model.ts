@@ -691,7 +691,10 @@ export function useAgentRunner() {
   }, [])
 
   const isDetached = isDetachedNow()
-  detachRef.current = detach
+  // Keep the latest detach for handlers registered earlier (assigning a ref during render is unsafe)
+  useEffect(() => {
+    detachRef.current = detach
+  }, [detach])
 
   return {
     error,

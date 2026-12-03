@@ -8,8 +8,9 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
       output: {
-        manualChunks: {
-          antd: ['antd', '@ant-design/icons'],
+        // Keep the UI kit in its own chunk so app updates do not invalidate it
+        manualChunks(id: string) {
+          if (/node_modules[\\/](antd|@ant-design[\\/]icons)[\\/]/.test(id)) return 'antd'
         },
       },
     },
