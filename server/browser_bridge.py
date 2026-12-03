@@ -16,7 +16,6 @@ import uuid
 from typing import Any, Dict, Optional
 
 import re as _re
-from functools import lru_cache
 from pathlib import Path
 
 from .config import BRIDGE_TIMEOUT_S

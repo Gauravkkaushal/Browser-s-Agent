@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import re
 from typing import List, Optional
-from urllib.parse import urlparse
 
 from .schemas import ALLOWED_ACTIONS, ActionProposal, Observation, PolicyDecision
 from .vault import VaultError, vault
@@ -189,7 +188,7 @@ def evaluate(action: ActionProposal, observation: Optional[Observation]) -> Poli
     # ---- HIGH: Enter inside a consequential context ------------------------
     #
     # Pressing Enter in a composer submits it exactly as clicking "Send" does --
-    # WhatsApp, Gmail and most chat/comment boxes treat the two identically. A
+    # chat apps, mail clients and most comment boxes treat the two identically. A
     # model that has just been told "Send" needs a human's approval can route
     # around that by pressing Enter instead unless Enter gets the same scrutiny.
     # The one carve-out is a plain search box: submitting a search is not

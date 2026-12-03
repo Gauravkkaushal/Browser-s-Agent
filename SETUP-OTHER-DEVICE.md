@@ -2,9 +2,13 @@
 
 You need: **Chrome 116+**, **Python 3.11+**, and (only if you change the code) **Node 20+**.
 
-## 1. Unzip
-Unzip `netrashield.zip` anywhere, e.g. `C:\netrashield`. Open a terminal in the
-`Browser-s-Agent-main` folder.
+## 1. Get the code
+Download the repository (**Code → Download ZIP** on GitHub, or `git clone`) and unzip it anywhere,
+e.g. `C:\netrashield`. Open a terminal in the `Browser-s-Agent-main` folder.
+
+The built extension is attached to each [Release](https://github.com/Gauravkkaushal/Browser-s-Agent/releases)
+as `netrashield-extension-<version>.zip`, and every CI run uploads one as an artifact. Unzip it to get
+the folder you load in step 4, or build it yourself with `npm ci --ignore-scripts && npm run build`.
 
 ## 2. Add your API key
 ```
@@ -26,7 +30,7 @@ Leave this window open. Check http://127.0.0.1:8787/cockpit opens.
 
 ## 4. Load the extension
 1. Chrome -> `chrome://extensions` -> turn on **Developer mode**.
-2. **Load unpacked** -> select the `dist` folder inside `Browser-s-Agent-main`.
+2. **Load unpacked** -> select the unzipped extension folder (or `dist` if you built it).
 3. Pin NetraShield from the puzzle-piece menu.
 
 ## 5. Point the extension at your local server

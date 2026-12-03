@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from . import llm
+from . import knowledge, llm
 from .schemas import Plan, PlanStep
 
 SYSTEM = """You plan browser tasks for an agent that drives a real Chrome browser.
@@ -48,7 +48,7 @@ Rules:
   that reads whatever happens to be on screen. When the command names a person
   to read from or reply to, step 1 is to reach that conversation: get to the
   messaging site, find that specific person, open their chat. Only then read.
-- When the command names WhatsApp, use https://web.whatsapp.com/ as start_url.
+{start_urls}
   Extract the contact name from the user's wording; do not substitute a sample
   contact or assume the currently open conversation is the intended one.
 - For "do what X asked" commands, the first plan must explicitly: open X's
@@ -93,6 +93,8 @@ Return JSON exactly ONE of these:
  "recipient": "the person or chat the user wants a message sent to, exactly as
                the user named them" or null,
  "notes": "..."}"""
+SYSTEM = SYSTEM.replace("{start_urls}", knowledge.start_url_guidance())
+
 
 
 async def make_plan(command: str, task_id: str, current_url: str = "",

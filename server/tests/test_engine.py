@@ -610,7 +610,7 @@ class TestPayloadBudget:
     def _propose(self, url="https://shop.example/", elements=None):
         import asyncio
 
-        from server import config, reasoner
+        from server import reasoner
         from server.schemas import Plan, PlanStep
 
         async def fake_call(role, system, user, **_):
@@ -1051,7 +1051,6 @@ class TestForgivingShapes:
 
 def test_an_unreadable_reply_is_a_dedicated_error_the_loop_can_absorb():
     from server.loop import Task
-    from server.reasoner import MalformedAction
 
     # The loop must catch this by type rather than letting it become a fatal
     # RuntimeError, which is what ended the Meet -> WhatsApp run.

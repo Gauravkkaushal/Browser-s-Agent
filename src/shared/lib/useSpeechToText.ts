@@ -49,6 +49,12 @@ export type UseSpeechToTextReturn = {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SpeechRecognitionLike = any
 
+/** The parts of the Web Speech API result event this hook reads. */
+interface SpeechResultEvent {
+  resultIndex: number
+  results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>
+}
+
 declare global {
   interface Window {
     SpeechRecognition?: new () => SpeechRecognitionLike
@@ -120,7 +126,7 @@ export function useSpeechToText({
       setInterimText('')
     }
 
-    r.onresult = (event: any) => {
+    r.onresult = (event: SpeechResultEvent) => {
       let interim = ''
       let final = ''
 
@@ -146,7 +152,7 @@ export function useSpeechToText({
       }
     }
 
-    r.onerror = (event: any) => {
+    r.onerror = (event: { error?: string }) => {
       isListeningRef.current = false
       setStatus('error')
       setInterimText('')

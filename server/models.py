@@ -1,4 +1,4 @@
-from typing import List, Dict, Optional, Tuple, Any
+from typing import List, Dict, Optional, Any
 from pydantic import BaseModel, Field
 
 class PageElement(BaseModel):

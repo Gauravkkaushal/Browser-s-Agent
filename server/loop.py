@@ -20,7 +20,7 @@ import random
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
-from . import config, documents, planner, reasoner, recovery, verifier
+from . import config, documents, logs, planner, reasoner, recovery, verifier
 from .browser_bridge import BridgeError, bridge
 from .events import bus
 from . import llm
@@ -33,9 +33,11 @@ from .quoter import compose_message
 from .capability_gate import check as check_capability, _is_composer as is_composer
 from .vault import mask, vault
 from .schemas import (
-    BROWSER_VERBS, CONTROL_VERBS, ActionProposal, Observation, Plan,
+    BROWSER_VERBS, ActionProposal, Observation, Plan,
     TERMINAL_VERBS, now_iso,
 )
+
+log = logs.get("loop")
 
 
 # Failures that will never succeed on a retry: a malformed action, or a page
@@ -507,7 +509,8 @@ class Task:
                             action.local_ms = res.get("ms")
                             from .reasoner import _ground
                             action = _ground(action, obs)
-                        except Exception:
+                        except Exception as exc:  # noqa: BLE001 - a bad local proposal falls back to the reasoner
+                            log.debug("local proposal rejected: %s", type(exc).__name__)
                             action = None
             
             # 2. Fallback to the ladder reasoner (Ollama's local VLM first,
@@ -542,7 +545,7 @@ class Task:
             })
             return None, None
         except ModelError as exc:
-            raise RuntimeError("the reasoner could not produce a valid action: %s" % exc)
+            raise RuntimeError("the reasoner could not produce a valid action: %s" % exc) from exc
 
         # --- LOOP BREAKER ---
         # Doing the same thing again and expecting a different page is the most
@@ -1121,7 +1124,7 @@ class Task:
         judging a page that has not happened yet -- and calling that a failure
         is how an agent gives up on a server that was merely taking its time.
 
-        A single-page app (WhatsApp Web, Gmail, ...) reports the DOM's
+        A single-page app (a web chat or mail client) reports the DOM's
         `readyState` as complete long before its own JS has finished bootstrapping
         and rendering anything -- the QR canvas, the inbox list, whatever the
         real screen is. Reasoning against that half-built page is how a login
@@ -1560,6 +1563,7 @@ class Task:
             }, task_id=self.task_id, step=self.step)
 
         except Exception as exc:  # noqa: BLE001 - a real failure must be reported as one
+            log.exception("task %s failed at step %s", self.task_id, self.step)
             self.error = str(exc)
             await self.set_state("FAILED")
             await bus.emit("TASK_FAILED", {

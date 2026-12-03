@@ -1,8 +1,8 @@
 # NetraShield — Privacy-Preserving On-Device Visual Perception Browser Agent
 
-[![CI Status](https://img.shields.io/badge/build-passing-brightgreen)](#verification-and-testing)
-[![Tests](https://img.shields.io/badge/tests-347%20passed-success)](#verification-and-testing)
-[![Zero-Pretence Gates](https://img.shields.io/badge/gates-12%20verified-blue)](#the-12-zero-pretence-gates)
+[![CI](https://github.com/Gauravkkaushal/Browser-s-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Gauravkkaushal/Browser-s-Agent/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Gauravkkaushal/Browser-s-Agent/actions/workflows/codeql.yml/badge.svg)](https://github.com/Gauravkkaushal/Browser-s-Agent/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Chrome%20Extension-MV3-orange)](#system-architecture)
 [![SIH 26171](https://img.shields.io/badge/SIH%202024-Problem%2026171%20(ISRO)-blueviolet)](https://www.sih.gov.in/)
 
@@ -92,18 +92,20 @@ TASK_COMPLETED (with verifiable audit trail) | TASK_FAILED
 - **Python**: v3.11+ (tested on v3.13)
 - **Google Chrome**: v116+ (Manifest V3 support)
 
+> **Just want to try it?** Download `netrashield-extension.zip` from the latest [Release](https://github.com/Gauravkkaushal/Browser-s-Agent/releases) (or the newest successful [CI run](https://github.com/Gauravkkaushal/Browser-s-Agent/actions/workflows/ci.yml)), unzip it, load the folder with **Load unpacked**, and start the server as in step 3.
+
 ### 1. Clone & Install Dependencies
 ```bash
 git clone https://github.com/Gauravkkaushal/Browser-s-Agent.git
 cd Browser-s-Agent
 
-# Install Node dependencies
-npm install
+# Install Node dependencies (--ignore-scripts skips a native ONNX download the extension does not use)
+npm ci --ignore-scripts
 
 # Setup Python environment
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-python -m pip install -r server/requirements.txt
+python -m pip install -r server/requirements-dev.txt   # or requirements.txt to only run it
 ```
 
 ### 2. Configure Environment
@@ -118,6 +120,8 @@ Supported providers (in rotation order):
 - `OPENAI_API_KEY`
 - `OLLAMA_HOST` (Optional local offline model)
 
+Optional hardening: set `EXTENSION_ID` to your installed extension's ID (shown on `chrome://extensions`) so the server accepts browser requests only from your build; `LOG_LEVEL` / `LOG_FORMAT=json` control the server's operational log.
+
 ### 3. Build & Run
 ```bash
 # Build popup and extension assets
@@ -130,7 +134,7 @@ npm run server
 ### 4. Load Extension in Chrome
 1. Open `chrome://extensions` in Google Chrome.
 2. Enable **Developer mode** (toggle in top right).
-3. Click **Load unpacked** and select the [`dist/`](file:///C:/Users/gaura/Desktop/SIH/SIH/dist) directory.
+3. Click **Load unpacked** and select the [`dist/`](#3-build--run) directory.
 4. Open the cockpit at [http://127.0.0.1:8787/cockpit](http://127.0.0.1:8787/cockpit) or click the NetraShield extension icon.
 5. In the extension popup, click the detach icon to run NetraShield in a persistent standalone window beside your browsing tab.
 
@@ -138,27 +142,22 @@ npm run server
 
 ## Verification and Testing
 
-NetraShield enforces rigorous verification before any release:
+Every push and pull request runs [CI](.github/workflows/ci.yml): ESLint with zero warnings, TypeScript, Vitest and the production build of the extension (packaged as a downloadable zip), Ruff and pytest for the server on Python 3.11 and 3.13, the architectural gates, `npm audit` and `pip-audit`, plus CodeQL.
 
 ```bash
-# Run TypeScript/React unit & characterization tests (149 tests)
-npm test
-
-# Run Python server & policy tests (198 tests)
-npm run test:py
-
-# Run Zero-Pretence architectural enforcement gates (12 gates)
-npm run gates
-
-# Build production extension distribution
-npm run build
+npm run lint && npm test          # extension: 185 Vitest unit & characterization tests
+npm run test:py                   # server: 211 pytest tests (policy, privacy, security, sessions)
+npm run gates                     # the architectural gates below
+npm run build                     # production extension in dist/
 ```
+
+Pushing a tag such as `v2.1.0` builds the extension and attaches the zip to a GitHub Release ([release.yml](.github/workflows/release.yml)).
 
 ---
 
 ## The 12 Zero-Pretence Gates
 
-The gates in [`scripts/check_gates.py`](file:///C:/Users/gaura/Desktop/SIH/SIH/scripts/check_gates.py) are grep-enforced architectural invariants, not an honour system:
+The gates in [`scripts/check_gates.py`](scripts/check_gates.py) are grep-enforced architectural invariants, not an honour system. CI runs all 12 on every push and fails the build if any regresses.
 
 | Gate | Name | Architectural Invariant |
 | :--- | :--- | :--- |
@@ -180,7 +179,6 @@ The gates in [`scripts/check_gates.py`](file:///C:/Users/gaura/Desktop/SIH/SIH/s
 ## Repository Structure
 
 ```
-├── contracts/                     # Single source of truth contracts & schemas
 ├── docs/
 │   ├── adr/                       # Architectural Decision Records (0001-0005)
 │   ├── architecture/              # C4 Architecture Specification (Context, Container, Component)
@@ -191,7 +189,7 @@ The gates in [`scripts/check_gates.py`](file:///C:/Users/gaura/Desktop/SIH/SIH/s
 │   ├── agent-background.js        # Service Worker: session isolation, transport, capture
 │   ├── agent-content.js           # Content Script: DOM walking, PII detection, action executor
 │   ├── offscreen.html / .js       # Offscreen worker: Tesseract WASM + MobileCLIP ONNX
-│   ├── models/                    # Bundled MobileCLIP-S0 ONNX model weights
+│   ├── models/                    # Bundled MobileCLIP-S0 and YOLOS-tiny ONNX weights (on-device only)
 │   ├── tesseract/                 # Bundled Tesseract WASM & language data
 │   ├── transformers/              # Bundled ONNX Runtime Web WASM binaries
 │   └── jsqr/                      # Bundled jsQR detection library
@@ -204,7 +202,7 @@ The gates in [`scripts/check_gates.py`](file:///C:/Users/gaura/Desktop/SIH/SIH/s
 │   ├── verifier.py                # Action outcome & freshness verification
 │   ├── browser_bridge.py          # Awaitable RPC over extension WebSocket
 │   ├── fixtures/                  # Benchmark test pages (PII, scholarship, payment, shop)
-│   └── tests/                     # Pytest suite (198 tests)
+│   └── tests/                     # Pytest suite (211 tests)
 ├── src/
 │   ├── app/                       # Extension root layout & styling
 │   ├── pages/popup/               # Extension popup entry page
@@ -212,9 +210,9 @@ The gates in [`scripts/check_gates.py`](file:///C:/Users/gaura/Desktop/SIH/SIH/s
 │   ├── widgets/settings/          # Engine selection & connection drawer
 │   ├── features/agent-runner/     # WebSocket client & event stream narration
 │   ├── shared/                    # Types, storage, and utility libraries
-│   └── test/                      # Vitest suite & golden fixtures (149 tests)
+│   └── test/                      # Vitest suite & golden fixtures (185 tests)
 └── scripts/
-    ├── check_gates.py             # 12-Gate verification script
+    ├── check_gates.py             # Architectural gate checks (run in CI)
     └── generate-icons.mjs         # Extension icon generator
 ```
 
@@ -232,4 +230,8 @@ NetraShield includes deterministic benchmark fixtures to verify compliance and p
 
 ## Security & Disclosure
 
-NetraShield is built with a zero-leak philosophy. If you discover a vulnerability or data leakage path, please review our threat model in [`docs/architecture/ARCHITECTURE.md`](file:///C:/Users/gaura/Desktop/SIH/SIH/docs/architecture/ARCHITECTURE.md) and [`docs/audit/AUDIT.md`](file:///C:/Users/gaura/Desktop/SIH/SIH/docs/audit/AUDIT.md).
+NetraShield is built with a zero-leak philosophy. If you discover a vulnerability or data leakage path, please report it privately as described in [SECURITY.md](SECURITY.md). The threat model is in [`docs/architecture/ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) and [`docs/audit/AUDIT.md`](docs/audit/AUDIT.md).
+
+## License
+
+[MIT](LICENSE). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).

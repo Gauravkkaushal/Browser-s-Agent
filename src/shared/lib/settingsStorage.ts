@@ -106,5 +106,7 @@ export function _resetSettingsForTesting(): void {
     if (typeof localStorage !== 'undefined') {
       localStorage.clear()
     }
-  } catch {}
+  } catch {
+    // Storage can be unavailable (privacy mode, extension context); nothing to clear then
+  }
 }

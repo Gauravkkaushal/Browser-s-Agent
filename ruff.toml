@@ -1,0 +1,10 @@
+# Python lint for the reasoning server (server/). The extension is linted by ESLint.
+target-version = "py311"
+line-length = 140
+extend-exclude = ["node_modules", "public", "dist", "src"]
+
+[lint]
+select = ["E4", "E7", "E9", "F", "B"]
+
+[lint.per-file-ignores]
+"server/tests/**" = ["B011", "E402"]

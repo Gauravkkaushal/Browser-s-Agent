@@ -1,0 +1,24 @@
+name: Bug report
+description: The agent did the wrong thing, or something broke
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Do not paste personal data, screenshots of private chats or API keys. Privacy leaks go to SECURITY.md, not here."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The command you gave, what you expected, and what the agent did.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Ideally on one of the local fixtures (http://127.0.0.1:8787/fixtures/...).
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Extension version, Chrome version, OS, Python version, model provider

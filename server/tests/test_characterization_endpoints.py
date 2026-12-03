@@ -1,7 +1,6 @@
 """Characterization tests for server endpoints, security fixtures, and protocols."""
 from __future__ import annotations
 
-import re
 from fastapi.testclient import TestClient
 
 from server.main import app

@@ -69,7 +69,7 @@ def gate(name: str, ok: bool, detail: str) -> None:
 hits = []
 for f in SHIPPED:
     for i, line in enumerate(read(f).splitlines(), 1):
-        for m in PLACEHOLDER.finditer(line):
+        for _m in PLACEHOLDER.finditer(line):
             hits.append("%s:%d: %s" % (f.relative_to(ROOT), i, line.strip()[:110]))
 gate("G1 no placeholder vocabulary in shipped code", not hits,
      "0 hits across %d files" % len(SHIPPED) if not hits else "\n      ".join(hits[:12]))

@@ -277,5 +277,17 @@ def hints_for(url: str) -> str:
     return GENERIC_HINTS
 
 
+# Where a task should start when the command names an app by name. The planner's prompt is
+# built from this table, so the planner itself never names a site.
+START_URLS: Dict[str, str] = {
+    "WhatsApp": "https://web.whatsapp.com/",
+}
+
+
+def start_url_guidance() -> str:
+    """Planner prompt lines, one per app: 'When the command names X, use URL as start_url.'"""
+    return "\n".join("- When the command names %s, use %s as start_url." % (app, url) for app, url in START_URLS.items())
+
+
 def known_hosts() -> List[str]:
     return sorted(set(list(HINT_PACKS.keys()) + list(ALIASES.keys())))
