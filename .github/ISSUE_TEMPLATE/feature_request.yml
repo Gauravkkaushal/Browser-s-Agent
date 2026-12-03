@@ -1,0 +1,15 @@
+name: Feature request
+description: A task NetraShield should handle
+labels: [enhancement]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What task would you give the agent?
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Which personal data does that task touch?
+      description: Helps us design the redaction and approval steps.

@@ -76,6 +76,8 @@ type Envelope = {
   task_id: string | null
   step: number
   seq: number
+  // Event payloads are free-form JSON from the server; each case below reads the fields it needs
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   payload: Record<string, any>
 }
 
@@ -112,7 +114,7 @@ function describe(e: Envelope): string | null {
   const p = e.payload || {}
   switch (e.type) {
     case 'PLAN_GENERATED': {
-      const steps = (p.steps || []).map((s: any, i: number) => `${i + 1}. ${s.goal}`).join('\n')
+      const steps = ((p.steps || []) as { goal?: string }[]).map((s, i: number) => `${i + 1}. ${s.goal}`).join('\n')
       return `${p.replanned ? 'Rewrote the plan now that I know the task' : 'Plan'}: ${p.objective}\n${steps}`
     }
     case 'ACTION_PROPOSED':
@@ -251,7 +253,7 @@ export function useAgentRunner() {
     let alive = true
     const poll = () => {
       try {
-        chrome.runtime?.sendMessage({ type: 'AGENT_STATUS' }, (reply: any) => {
+        chrome.runtime?.sendMessage({ type: 'AGENT_STATUS' }, (reply?: { target_url?: string; auth_token?: string }) => {
           if (!alive || chrome.runtime?.lastError || !reply) return
           setTargetPage(reply.target_url || '')
           if (reply.auth_token) setAuthToken(reply.auth_token)
@@ -393,7 +395,7 @@ export function useAgentRunner() {
       case 'MASKING_APPLIED': {
         const byType = (p.pii_redactions || {}) as Record<string, number>
         const occ = Object.values(p.pii_occurrences || {})
-          .reduce((a: number, b: any) => a + Number(b || 0), 0)
+          .reduce((a: number, b: unknown) => a + Number(b || 0), 0)
         setMasking({
           byType,
           occurrences: occ,
@@ -416,7 +418,7 @@ export function useAgentRunner() {
         setMasking((current) => ({
           byType: { ...(current?.byType || {}), ...(p.redacted_after_reading || {}) },
           piiTotal: Object.values(p.redacted_after_reading || {})
-            .reduce((a: number, b: any) => a + Number(b || 0), 0),
+            .reduce((a: number, b: unknown) => a + Number(b || 0), 0),
           maskedRegions: current?.maskedRegions || 0,
           occurrences: current?.occurrences || 0,
           regions: current?.regions || [],
@@ -498,6 +500,8 @@ export function useAgentRunner() {
         if (!closed) retry = setTimeout(connect, RECONNECT_MS)
       }
       ws.onmessage = (event) => {
+        // Server envelopes and replies share one socket; fields are checked per message type
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         let msg: any
         try {
           msg = JSON.parse(event.data)
@@ -551,7 +555,7 @@ export function useAgentRunner() {
       if (retry) clearTimeout(retry)
       socketRef.current?.close()
     }
-  }, [authToken, server.ws, handle])
+  }, [authToken, server.ws, handle, push])
 
   const send = useCallback((type: string, payload: Record<string, unknown>) => {
     const ws = socketRef.current

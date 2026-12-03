@@ -246,6 +246,6 @@ Upon user approval:
 1. **Step 3.1**: Create `contracts/` and generate typed contracts.
 2. **Step 3.2**: Extract `core/privacy` and `core/perception` into pure TypeScript modules with unit tests.
 3. **Step 3.3**: Configure Vite multi-entry build (`popup`, `background`, `content`, `offscreen`).
-4. **Step 3.4**: Clean up legacy dead files (`public/content-script.js`, `public/content.js`).
+4. **Step 3.4** (done): Clean up legacy dead files (`public/content-script.js`, `public/content.js`).
 5. **Step 3.5**: Verify that all baseline commands pass:
    `npm run lint && npm run build && npm test && npm run test:py && npm run smoke && npm run gates`.

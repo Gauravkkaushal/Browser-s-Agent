@@ -33,3 +33,9 @@ msg.txt
 # real pages -- they hold unredacted phone numbers and screenshots of private
 # chats, which is exactly the data this project exists to keep out of sight.
 .tmp/
+
+# Built extension packages are published by CI (Actions artifacts and Releases), not committed
+*.zip
+*.crx
+coverage/
+.ruff_cache/
