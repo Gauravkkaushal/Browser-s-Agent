@@ -1302,12 +1302,15 @@ class Task:
             }, task_id=self.task_id, step=self.step)
             return obs
 
-        obs.page_text = info["text"]
-        self._document_cache[obs.url] = info["text"]
+        # These words never passed the page's own redaction, so it happens here.
+        text, redactions = redact_text(info["text"])
+        obs.page_text = text
+        obs.pii_redactions = {**(obs.pii_redactions or {}), **redactions}
+        self._document_cache[obs.url] = text
         await bus.emit("DOCUMENT_READ", {
             "url": obs.url, "ok": True, "pages": info["pages"],
             "pages_with_text": info["pages_with_text"],
-            "chars": len(info["text"]), "bytes": info["bytes"],
+            "chars": len(text), "bytes": info["bytes"],
         }, task_id=self.task_id, step=self.step)
         return obs
 

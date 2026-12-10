@@ -148,7 +148,7 @@ gate("G7 content script has no direct path to the server", g7,
 # extension package, never fetched from a CDN, so recognition genuinely works
 # offline instead of silently depending on a network call nobody promised.
 redact_idx = bg.find("const shot = await captureRedacted(")
-ocr_idx = bg.find("const ocr = await runOcr(shot.screenshot)")
+ocr_idx = bg.find("const verify = await checkMasking(shot.screenshot)")
 g8_order = redact_idx != -1 and ocr_idx != -1 and redact_idx < ocr_idx
 
 offscreen = read(ROOT / "public" / "offscreen.js")
@@ -161,7 +161,7 @@ g8_local = (
 )
 g8 = g8_order and g8_local
 gate("G8 OCR reads only the redacted screenshot, fully offline", g8,
-     "runOcr() is called after captureRedacted() in the same observe handler, and "
+     "checkMasking() (OCR) is called after captureRedacted() in the same observe handler, and "
      "offscreen.js/offscreen.html reference no http(s) URL -- every model/engine file "
      "is loaded via chrome.runtime.getURL('tesseract/...') from inside the package"
      if g8 else "OCR ordering or offline loading could not be verified in source")
@@ -195,12 +195,12 @@ gate("G9 CLIP grounding is local-only and scores eids, never invents a click", g
 # --- G10 -------------------------------------------------------------------
 g10 = (
     "function verifyRedaction(regions)" in bg
-    and "if (verify.leaked) {" in bg
+    and "if (verify.problem) {" in bg
     and "obs.screenshot = null" in bg
 )
 gate("G10 a caught redaction leak withholds the screenshot, fail-closed", g10,
      "verifyRedaction() re-checks OCR text from the already-redacted image, and "
-     "observe() nulls obs.screenshot the moment it reports a leak"
+     "observe() nulls obs.screenshot when it reports a leak or could not check"
      if g10 else "the fail-closed wiring on a redaction leak could not be verified")
 
 # --- G11 --------------------------------------------------------------------

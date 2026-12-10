@@ -17,6 +17,7 @@ from .events import EventBus, reset_current_bus, set_current_bus
 from .loop import Registry, reset_current_registry, set_current_registry
 
 
+IDLE_SESSION_S = 6 * 3600
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
 
 
@@ -60,10 +61,19 @@ class RuntimeManager:
         key = self.token_key(token)
         runtime = self._sessions.get(key)
         if runtime is None:
+            self._drop_idle()
             runtime = SessionRuntime(key=key)
             self._sessions[key] = runtime
         runtime.last_seen = time.monotonic()
         return runtime
+
+    def _drop_idle(self) -> None:
+        """Any well-formed token opens a session, so unused ones must not pile up."""
+        cutoff = time.monotonic() - IDLE_SESSION_S
+        self._sessions = {
+            key: r for key, r in self._sessions.items()
+            if r.last_seen > cutoff or r.bridge.connected or r.bus.watched
+        }
 
     @property
     def session_count(self) -> int:

@@ -179,6 +179,18 @@ describe('QR-shaped regions are masked even when they do not decode', () => {
     expect(y + bh).toBeLessThanOrEqual(245)
   })
 
+  it('finds both codes when a page shows two, which jsQR cannot', () => {
+    const { data, dot } = canvas(512, 512)
+    const code = QRCode.create('upi://pay?pa=merchant@examplebank&am=250.00', { errorCorrectionLevel: 'M' })
+    const n = code.modules.size
+    for (const left of [24, 300]) {
+      for (let y = 0; y < n * 5; y++) for (let x = 0; x < n * 5; x++) {
+        if (code.modules.data[Math.floor(y / 5) * n + Math.floor(x / 5)]) dot(left + x, 200 + y)
+      }
+    }
+    expect(qrLikeBoxes(data, 512, 512).length).toBe(2)
+  })
+
   it('leaves lines of text alone', () => {
     const { data, dot } = canvas(512, 512)
     // Twelve "text lines": dense dashes 12px tall with 14px gaps between lines.

@@ -48,20 +48,9 @@
     "notifications",
     "debugger",
     "downloads",
-    "microphone",
     "offscreen"
   ],
   "host_permissions": [
     "<all_urls>"
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "agent-content.js"
-      ],
-      "matches": [
-        "<all_urls>"
-      ]
-    }
   ]
 }

@@ -23,7 +23,7 @@ import './jsqr/jsQR.js'
 // unless something says so out loud. The content script has carried a build id
 // for exactly this reason; the worker had none, so every fix to tab resolution
 // (which lives HERE) was unverifiable from the outside.
-const AGENT_SW_BUILD = 'sw-b6-paste-table-page-verb'
+const AGENT_SW_BUILD = 'sw-b7-verified-screenshots'
 
 const DEFAULT_SERVER = 'wss://browser-s-agent.onrender.com/ws/agent'
 const KEEPALIVE_MS = 20000
@@ -143,8 +143,18 @@ function send(type, payload, extra) {
   return true
 }
 
+let connecting = false
 async function connect() {
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return
+  if (connecting || (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING))) return
+  connecting = true
+  try {
+    await openSocket()
+  } finally {
+    connecting = false
+  }
+}
+
+async function openSocket() {
   const sid = await getSessionId()
   const authToken = await getAuthToken()
   const base = await getServerUrl()
@@ -158,25 +168,23 @@ async function connect() {
     return
   }
 
-  ws.onopen = async () => {
+  const socket = ws
+  socket.onopen = async () => {
     connected = true
     console.log('[agent] WS connected ->', base)
-    
-    const local_model_status = await probeLocalModel();
-    chrome.storage.local.set({ local_model_status });
-    
     send('WS_CONNECTED', {
       session_id: sid,
       user_agent: navigator.userAgent,
       extension_version: chrome.runtime.getManifest().version,
       sw_build: AGENT_SW_BUILD,
-      local_model_status: local_model_status
     })
     startKeepalive()
     setBadge('ON', '#0f766e')
+    // Last: it may download a model for minutes, and the keepalive must already be running.
+    chrome.storage.local.set({ local_model_status: await probeLocalModel() })
   }
 
-  ws.onmessage = async (event) => {
+  socket.onmessage = async (event) => {
     let msg
     try {
       msg = JSON.parse(event.data)
@@ -196,14 +204,16 @@ async function connect() {
     }
   }
 
-  ws.onclose = () => {
+  socket.onclose = () => {
+    // A socket already replaced by a newer one must not mark that one as down.
+    if (ws !== socket) return
     connected = false
     stopKeepalive()
     setBadge('', '#888888')
     scheduleReconnect()
   }
 
-  ws.onerror = () => {
+  socket.onerror = () => {
     // onclose always follows; reconnect is handled there.
   }
 }
@@ -385,6 +395,17 @@ function waitForTabComplete(tabId, timeoutMs) {
   })
 }
 
+const URL_EMAIL = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+
+/** An address without anyone's email in it. Digits stay: they are page ids. */
+function safeUrl(url) {
+  return String(url || '').replace(URL_EMAIL, '[REDACTED:EMAIL]')
+}
+
+function scrub(text) {
+  return LEAK_CHECK_PATTERNS.reduce((t, p) => t.replace(p.regex, '[REDACTED:' + p.type + ']'), String(text || ''))
+}
+
 async function listTabs() {
   const tabs = await chrome.tabs.query({})
   return tabs
@@ -392,8 +413,8 @@ async function listTabs() {
     .slice(0, 30)
     .map((t) => ({
       tab_id: t.id,
-      url: (t.url || '').slice(0, 300),
-      title: (t.title || '').slice(0, 120),
+      url: safeUrl(t.url).slice(0, 300),
+      title: scrub(t.title).slice(0, 120),
       active: !!t.active,
       agent_owned: agentOwnedTabs.has(t.id),
     }))
@@ -429,6 +450,7 @@ async function ensureOffscreenDocument() {
       if (!/only .*offscreen document|single offscreen/i.test(String((e && e.message) || ''))) throw e
     }
   })()
+  offscreenReady.catch(() => { offscreenReady = null })
   return offscreenReady
 }
 
@@ -466,6 +488,8 @@ const LEAK_CHECK_PATTERNS = [
   { type: 'CARD', regex: /\b(?:\d[ -]*?){13,19}\b/g },
   { type: 'AADHAAR', regex: /\b[2-9]\d{3}\s?\d{4}\s?\d{4}\b/g },
   { type: 'PHONE', regex: /(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}\b/g },
+  { type: 'PAN', regex: /\b[A-Z]{5}[0-9]{4}[A-Z]\b/g },
+  { type: 'UPI', regex: /\b[\w.-]+@(?:upi|oksbi|okhdfcbank|okaxis|paytm|ibl|ybl|apl)\b/gi },
 ]
 
 /**
@@ -489,6 +513,25 @@ function verifyRedaction(regions) {
     return text === r.text ? r : Object.assign({}, r, { text })
   })
   return { leaked: leakKinds.size > 0, kinds: Array.from(leakKinds), regions: cleaned }
+}
+
+/**
+ * OCR the redacted screenshot and check it. Reads whole lines as well as words:
+ * "4111 1111 1111 1111" is four harmless words and one very visible card number.
+ */
+async function checkMasking(screenshot) {
+  const ocr = await runOcr(screenshot)
+  if (!ocr.ok) return { ocr: ocr, leaked: false, kinds: [], regions: [], problem: 'on-device OCR could not check the redaction (' + ocr.error + ')' }
+  const words = verifyRedaction(ocr.regions)
+  const lines = verifyRedaction(ocr.lines)
+  const kinds = Array.from(new Set(words.kinds.concat(lines.kinds)))
+  const leaked = kinds.length > 0
+  return {
+    ocr: ocr, leaked: leaked, kinds: kinds,
+    // A number split over several words cannot be picked out again: drop the text.
+    regions: lines.leaked ? [] : words.regions,
+    problem: leaked ? 'redaction verify failed: on-device re-OCR read ' + kinds.join(', ') + ' off the "redacted" image' : null,
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -741,15 +784,21 @@ function qrLikeBoxes(data, w, h) {
   return boxes
 }
 
+/**
+ * captureVisibleTab grabs whatever tab is showing in that window. Returns why
+ * this tab is not the one, or ''. (A tab's own `active` flag can be stale.)
+ */
+async function notShowing(tab) {
+  const [shown] = await chrome.tabs.query({ active: true, windowId: tab.windowId })
+  return shown && shown.id === tab.id ? ''
+    : 'tab not visible (window ' + tab.windowId + ' shows tab ' + (shown && shown.id) + ', not ' + tab.id + ')'
+}
+
 async function scanImageForPii(tab, rect, viewport, src) {
   if (src) return scanImageBytes(src)
   if (!tab || !rect || !viewport || !viewport.w) return { ok: false, error: 'no tab or picture to read' }
-  // captureVisibleTab grabs whatever tab is showing in that window, so make sure
-  // it is this one; sender.tab's own `active` flag is not reliable for that.
-  const [shown] = await chrome.tabs.query({ active: true, windowId: tab.windowId })
-  if (!shown || shown.id !== tab.id) {
-    return { ok: false, error: 'tab not visible (window ' + tab.windowId + ' shows tab ' + (shown && shown.id) + ', not ' + tab.id + ')' }
-  }
+  const hidden = await notShowing(tab)
+  if (hidden) return { ok: false, error: hidden }
   const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' })
   const bmp = await createImageBitmap(dataUrlToBlob(dataUrl))
   const sx = bmp.width / viewport.w
@@ -773,6 +822,10 @@ async function scanImageForPii(tab, rect, viewport, src) {
 
 async function captureRedacted(tabId, sensitiveBoxes, viewport) {
   const tab = await chrome.tabs.get(tabId)
+  // The masks were measured on this tab; on any other they would cover the wrong
+  // places and send that tab's contents as they are.
+  const hidden = await notShowing(tab)
+  if (hidden) return { ok: false, error: hidden }
   let dataUrl
   try {
     dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 70 })
@@ -791,6 +844,13 @@ async function captureRedacted(tabId, sensitiveBoxes, viewport) {
     // (CSS px) space and get scaled up to match; these are already in bitmap
     // space, so they black out directly with no extra conversion.
     const qrBoxes = detectQrBoxes(ctx, bmp.width, bmp.height)
+    // jsQR finds nothing at all when a page shows two codes, so also cover whatever
+    // looks like one. Those boxes snap to a grid: grow them by a cell (24px).
+    const pixels = ctx.getImageData(0, 0, bmp.width, bmp.height)
+    for (const [x, y, w, h] of qrLikeBoxes(pixels.data, bmp.width, bmp.height)) {
+      const counted = qrBoxes.some((q) => q.x < x + w && x < q.x + q.w && q.y < y + h && y < q.y + q.h)
+      if (!counted) qrBoxes.push({ x: x - 24, y: y - 24, w: w + 48, h: h + 48 })
+    }
 
     // Measure the scale from the image we actually got, rather than trusting
     // devicePixelRatio. The captured bitmap regularly differs from
@@ -889,7 +949,7 @@ async function uploadFile(tabId, eid, filePath) {
 
     // Resolve the element the agent chose into a CDP object handle.
     const evaled = await chrome.debugger.sendCommand(target, 'Runtime.evaluate', {
-      expression: 'document.querySelector(\'[data-agent-eid="' + eid + '"]\')',
+      expression: `document.querySelector('[data-agent-eid="' + CSS.escape(${JSON.stringify(String(eid))}) + '"]')`,
       returnByValue: false,
     })
     const objectId = evaled && evaled.result && evaled.result.objectId
@@ -919,6 +979,9 @@ async function uploadFile(tabId, eid, filePath) {
     }
   } catch (e) {
     return { ok: false, error: 'upload failed: ' + String((e && e.message) || e) }
+  } finally {
+    debuggerAttached.delete(tabId)
+    chrome.debugger.detach(target).catch(() => { /* never attached */ })
   }
 }
 
@@ -963,7 +1026,7 @@ async function handleBridgeRequest(payload) {
         result: {
           released_tab: previous,
           starting_tab: startHere,
-          starting_url: target && target.url ? target.url.slice(0, 120) : null,
+          starting_url: target && target.url ? safeUrl(target.url).slice(0, 120) : null,
           note: startHere == null
             ? 'no readable web page is open; open any http(s) page and try again'
             : activeIsReadable || ownWindow
@@ -988,7 +1051,7 @@ async function handleBridgeRequest(payload) {
         const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
         if (active && active.id !== tabId) {
           userTabNote = isInjectable(active.url)
-            ? 'the user is looking at a different tab (' + (active.url || '').slice(0, 80) + ')'
+            ? 'the user is looking at a different tab (' + safeUrl(active.url).slice(0, 80) + ')'
             : 'the tab the user is looking at is ' + String(active.url || '').split('/')[0]
               + '//... which extensions cannot read at all, so this observation is of a '
               + 'DIFFERENT page. If the task refers to "this page", say you cannot read it.'
@@ -1014,23 +1077,21 @@ async function handleBridgeRequest(payload) {
         // black rectangles by this point, so nothing masked can be read back
         // out through the text layer.
         if (shot.ok) {
-          const ocr = await runOcr(shot.screenshot)
-          const verify = ocr.ok ? verifyRedaction(ocr.regions) : { leaked: false, kinds: [], regions: [] }
-          obs.ocr_regions = ocr.ok ? verify.regions : []
+          const verify = await checkMasking(shot.screenshot)
+          const ocr = verify.ocr
+          obs.ocr_regions = verify.regions
           obs.ocr_error = ocr.ok ? null : ocr.error
           obs.ocr_ms = ocr.ok ? ocr.ms : null
           obs.ocr_leak_detected = verify.leaked
           obs.ocr_leak_kinds = verify.kinds
 
-          // Fail closed: the mask that was supposed to cover this pixel
-          // region did not. Withholding the image is the only honest move --
-          // there is no way to selectively re-black-out a JPEG that already
+          // Fail closed: the mask missed something, or nothing could check it.
+          // There is no way to selectively re-black-out a JPEG that already
           // left the tab, and forwarding it "mostly redacted" is how a
           // leak becomes routine instead of an incident.
-          if (verify.leaked) {
+          if (verify.problem) {
             obs.screenshot = null
-            obs.screenshot_error = 'redaction verify failed: on-device re-OCR read '
-              + verify.kinds.join(', ') + ' off the "redacted" image; screenshot withheld'
+            obs.screenshot_error = verify.problem + '; screenshot withheld'
           }
 
           // interactive_elements is already sorted by the walker's own
@@ -1067,23 +1128,6 @@ async function handleBridgeRequest(payload) {
       if (!observation) return { ok: false, error: 'No observation provided' };
       
       try {
-        // The prompt says: prompt with BOTH the masked ImageBitmap that captureRedacted() already builds AND the compact element list
-        // captureRedacted() produces shot.screenshot (base64 string). But maybe we should fetch ImageBitmap?
-        // Wait, captureRedacted already returns base64. 
-        // We just pass it to expectedInputs as image?
-        // Chrome Nano Prompt API `expectedInputs: [{type: 'image'}]` accepts Blob or ImageBitmap, not base64 directly?
-        // Actually the prompt says "prompt with BOTH the masked ImageBitmap that captureRedacted() already builds..."
-        // If we just send the base64 from python to JS, we have to convert it back. Wait, python doesn't send the ImageBitmap, the JS `captureRedacted` builds it, but this is a separate bridge call!
-        // Actually, Python passes observation which contains screenshot (base64).
-        // Let's decode the base64 into a Blob.
-        let imagePart = null;
-        if (observation.screenshot) {
-          const res = await fetch(`data:image/jpeg;base64,${observation.screenshot}`);
-          const blob = await res.blob();
-          // The prompt says expectedInputs accepts Blob.
-          imagePart = blob;
-        }
-        
         let textPart = `PLAN: ${plan}\n\n`;
         if (observation.interactive_elements) {
           textPart += `ELEMENTS:\n`;
@@ -1134,23 +1178,19 @@ async function handleBridgeRequest(payload) {
           expectedInputs: [{ type: 'image' }, { type: 'text', languages: ['en'] }],
           expectedOutputs: [{ type: 'text', languages: ['en'] }]
         });
-        
+
         const started = performance.now();
-        const inputs = [];
-        if (imagePart) inputs.push(imagePart);
-        inputs.push(textPart);
-        
-        // Wait, the prompt API takes a string or an array of parts? Wait, the 2026 Prompt API takes an array of parts for multimodal.
+        const content = [{ type: 'text', value: textPart }];
+        if (observation.screenshot) {
+          content.push({ type: 'image', value: dataUrlToBlob('data:image/jpeg;base64,' + observation.screenshot) });
+        }
         let resultJson;
         try {
-          const resultStr = await session.prompt(inputs); // Wait, responseConstraint might be in create() or prompt()? 
-          resultJson = JSON.parse(resultStr);
-        } catch (e) {
-          // If array prompt fails, try sending string if no image.
-          const resultStr = await session.prompt(textPart);
-          resultJson = JSON.parse(resultStr);
+          resultJson = JSON.parse(await session.prompt([{ role: 'user', content }], { responseConstraint: schema }));
+        } finally {
+          session.destroy();
         }
-        
+
         const elapsed = Math.round(performance.now() - started);
         return { 
           ok: true, 
@@ -1237,16 +1277,15 @@ async function handleBridgeRequest(payload) {
       let boxes = args.sensitive_boxes
       let viewport = args.viewport
       if (!boxes) {
-        try {
-          const r = await callContent(tabId, { type: 'AGENT_OBSERVE', will_capture: true })
-          boxes = r && r.ok ? r.observation.sensitive_boxes : []
-          viewport = r && r.ok ? r.observation.viewport : null
-        } catch (e) {
-          boxes = []
-        }
+        const r = await callContent(tabId, { type: 'AGENT_OBSERVE', will_capture: true })
+        if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'could not find what to redact' }
+        boxes = r.observation.sensitive_boxes
+        viewport = r.observation.viewport
       }
       const shot = await captureRedacted(tabId, boxes, viewport)
-      return shot.ok ? { ok: true, result: shot } : { ok: false, error: shot.error }
+      if (!shot.ok) return { ok: false, error: shot.error }
+      const { problem } = await checkMasking(shot.screenshot)
+      return problem ? { ok: false, error: problem + '; screenshot withheld' } : { ok: true, result: shot }
     }
 
     case 'navigate': {

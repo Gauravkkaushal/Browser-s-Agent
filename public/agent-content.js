@@ -16,7 +16,7 @@
 // compares this against the file on disk and says so loudly when Chrome is
 // still running an older copy -- a stale content script looks exactly like a
 // broken agent, and that is a miserable thing to debug.
-const AGENT_BUILD = 'b36-hidden-file-inputs'
+const AGENT_BUILD = 'b37-address-and-paragraph-redaction'
 
 const AGENT_EID = 'agentEid'
 const AGENT_NID = 'agentNid'
@@ -110,7 +110,7 @@ function verhoeffValid(raw) {
 }
 
 // Field names whose *values* must never leave the page at all.
-const PROTECTED_FIELD_REGEX = /password|passwd|\botp\b|cvv|cvc|card\s*number|cardnumber|aadhaar|upi\s*pin|\bpin\b|secret|token/i
+const PROTECTED_FIELD_REGEX = /password|passwd|(?:^|[^a-z])otp(?![a-z])|one-time-code|\bcc-(?:number|csc)\b|cvv|cvc|card\s*number|cardnumber|aadhaar|upi\s*pin|\bpin\b|secret|token/i
 
 // Extra patterns applied above the baseline when the operator asks for more.
 // `balanced` adds long digit runs -- account numbers, order ids, membership
@@ -352,6 +352,18 @@ function noteRedaction(type, match) {
     }
   }
   return redactionIndex[type].get(key)
+}
+
+const URL_EMAIL = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
+
+/**
+ * An address fit to leave the page: no mailto:/tel: target and no email in it.
+ * Other digits stay, because in a link they are what makes it work.
+ */
+function safeUrl(url) {
+  const u = String(url || '')
+  const direct = /^\s*(mailto|tel|sms|callto|upi):/i.exec(u)
+  return direct ? direct[1].toLowerCase() + ':[REDACTED]' : u.replace(URL_EMAIL, (m) => surrogate('EMAIL', m))
 }
 
 function surrogate(type, match) {
@@ -1128,8 +1140,11 @@ function findPiiBlocks() {
     for (let i = 0; el && i < PII_BLOCK_CLIMB; i++, el = el.parentElement) {
       if (seen.has(el) || isOwnNode(el)) break
       const text = textOf(el)
-      if (text.length > PII_BLOCK_MAX_CHARS) break
       const ui = isUiContext(el)
+      if (text.length > PII_BLOCK_MAX_CHARS) {
+        if (i === 0) out.push(...matchBoxes(node, el, ui))
+        break
+      }
       if (!hasPii(text, ui)) continue
       // A child already holds the whole match: that child is the box, not this row.
       if (Array.from(el.children).some((c) => hasPii(textOf(c), ui))) break
@@ -1137,7 +1152,28 @@ function findPiiBlocks() {
       const r = el.getBoundingClientRect()
       // A mask the size of a panel is a mistake, not a redaction.
       if (isVisible(el, r) && r.width * r.height <= MAX_MASK_AREA) out.push({ el: el, rect: r, own: text, ui: ui })
+      else out.push(...matchBoxes(node, el, ui))
       break
+    }
+  }
+  return out
+}
+
+/** Boxes around just the PII inside one text node, for a block too big to cover whole. */
+function matchBoxes(node, el, ui) {
+  const out = []
+  const origin = el.getBoundingClientRect()
+  for (const p of PII_PATTERNS.concat(activeExtraPatterns())) {
+    p.regex.lastIndex = 0
+    for (const m of node.nodeValue.matchAll(p.regex)) {
+      if (!m[0] || nameIsLabel(p, m[0], ui)) continue
+      const range = document.createRange()
+      range.setStart(node, m.index)
+      range.setEnd(node, m.index + m[0].length)
+      // One rect per line the match wraps over.
+      for (const r of range.getClientRects()) {
+        out.push({ el: el, rect: r, own: m[0], ui: ui, rel: [r.left - origin.left, r.top - origin.top, r.width, r.height] })
+      }
     }
   }
   return out
@@ -1335,7 +1371,7 @@ function autoRedact() {
   try {
     const avatars = findAvatars()
     setContactNames(harvestNames(avatars))
-    const targets = findPiiBlocks().map((b) => ({ el: b.el, ui: b.ui, kind: kindsIn(b.own, b.ui)[0] }))
+    const targets = findPiiBlocks().map((b) => ({ el: b.el, rel: b.rel, ui: b.ui, kind: kindsIn(b.own, b.ui)[0] }))
     for (const a of avatars) if (!a.placeholder) targets.push({ el: a.el, always: true, blur: true })
     targets.push(...imageMaskTargets())
     // Filled fields holding a secret (password, OTP, card...) -- hidden whenever
@@ -1487,7 +1523,8 @@ function walk() {
         if (protectedField) {
           value = v ? '[PROTECTED INPUT] len=' + String(v).length : ''
         } else {
-          value = redact(String(v).slice(0, TEXT_CAP))
+          // Cut AFTER redacting: half a card number at the cap is no longer card-shaped.
+          value = redact(String(v)).slice(0, TEXT_CAP)
         }
       }
     }
@@ -1530,13 +1567,14 @@ function walk() {
       nid: nid,
       role: role,
       name: redact(rawName, ui).slice(0, TEXT_CAP),
-      text: redact(rawText, ui).slice(0, TEXT_CAP),
+      // A protected <textarea>'s text IS its value.
+      text: protectedField ? '' : redact(rawText, ui).slice(0, TEXT_CAP),
       tag: tag,
       box: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)],
       in_viewport: inViewport,
       is_editable: editable,
       input_type: el.getAttribute('type') || '',
-      href: tag === 'a' ? (el.getAttribute('href') || '').slice(0, 300) : '',
+      href: tag === 'a' ? safeUrl(el.getAttribute('href')).slice(0, 300) : '',
       value: value,
       is_protected: protectedField,
       path: cssPath(el),
@@ -1551,12 +1589,12 @@ function walk() {
   // which hides far more than it protects and makes the page unreadable.
   // Redaction has to be surgical or nobody will trust it.
   try {
-    for (const { el: b, rect: r, own, ui } of findPiiBlocks()) {
+    for (const { el: b, rect: r, rel, own, ui } of findPiiBlocks()) {
       sensitiveBoxes.push([
         Math.round(r.left), Math.round(r.top),
         Math.round(r.width), Math.round(r.height),
       ])
-      maskTargets.push({ el: b, ui: ui, kind: kindsIn(own, ui)[0] })
+      maskTargets.push({ el: b, rel: rel, ui: ui, kind: kindsIn(own, ui)[0] })
       // Say what this box covers -- the KIND only, never the value. A count
       // with nothing behind it cannot be checked; "PHONE at 1519,297" can.
       maskedRegions.push({
@@ -1628,7 +1666,7 @@ function walk() {
   }
 
   return {
-    url: location.href,
+    url: safeUrl(location.href),
     title: redact(document.title || location.hostname).slice(0, 160),
     page_kind: detectPageKind(),
     viewport: { w: window.innerWidth, h: window.innerHeight, dpr: dpr },
@@ -1651,7 +1689,8 @@ function walk() {
     },
     focused_element: focusedInfo,
     screenshot: null,
-    sensitive_boxes: sensitiveBoxes.slice(0, 200),
+    // Never capped: a box left out is a secret left in the screenshot.
+    sensitive_boxes: sensitiveBoxes,
     masked_regions: maskedRegions.slice(0, 200),
     errors: errors,
     pii_redactions: Object.assign({}, redactionCounts),
@@ -2282,7 +2321,7 @@ function collectRepeatedGroup(params, maxResults, requirePrice) {
     const priceMatch = text.match(PRICE_REGEX)
     if (requirePrice && !priceMatch) continue
     let priceInt = priceMatch
-      ? parseInt(String(priceMatch[0]).replace(/[^\d]/g, ''), 10)
+      ? Math.round(parseFloat(priceMatch[0].replace(/^\D+/, '').replace(/,/g, '')))
       : null
     if (priceInt !== null && !Number.isFinite(priceInt)) {
       if (requirePrice) continue
@@ -2296,7 +2335,7 @@ function collectRepeatedGroup(params, maxResults, requirePrice) {
       || (requirePrice ? text.match(/\b([0-5]\.\d)\b/) : null)
 
     const anchor = el.tagName.toLowerCase() === 'a' && el.href ? el : el.querySelector('a[href]')
-    const url = anchor && liveHrefs.has(anchor.href) ? anchor.href : ''
+    const url = anchor && liveHrefs.has(anchor.href) ? safeUrl(anchor.href) : ''
 
     // Name: the longest line in the card that is not itself a price or a bare
     // rating. Cards put the title on its own line, which is why the raw
@@ -2314,7 +2353,8 @@ function collectRepeatedGroup(params, maxResults, requirePrice) {
     if (seenNames.has(nameKey)) continue
     seenNames.add(nameKey)
 
-    const numberMatch = text.match(LEADING_NUMBER)
+    // From the redacted text, markers dropped: the first number may be a phone number.
+    const numberMatch = redact(text).replace(/\[REDACTED:[^\]]*\]/g, '').match(LEADING_NUMBER)
 
     const item = {
       name: redact(name).slice(0, 140),
@@ -2557,7 +2597,9 @@ async function doWait(params) {
 // ---------------------------------------------------------------------------
 // Recovery helper: dismiss whatever overlay is on screen, structurally.
 // ---------------------------------------------------------------------------
-const DISMISS_NAME_REGEX = /^(close|dismiss|no thanks|not now|maybe later|accept all|accept|agree|i agree|got it|ok|okay|continue|allow all|reject all|×|x)$/i
+// Only words that back out. "OK", "Continue" or "Accept" may commit to something,
+// and this click never passes the policy gate; the reasoner can still propose those.
+const DISMISS_NAME_REGEX = /^(close|dismiss|cancel|no thanks|not now|maybe later|skip|got it|reject all|decline|×|x)$/i
 
 async function doDismissOverlay() {
   const scopes = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open]'))

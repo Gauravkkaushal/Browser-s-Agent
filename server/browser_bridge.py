@@ -102,6 +102,8 @@ class BrowserBridge:
 
     async def attach(self, socket, session_id: str, sw_build: str = "") -> None:
         self._stale_warned = False
+        if self._socket is not socket:
+            self._fail_pending("browser reconnected mid-request")
         self._socket = socket
         self._session_id = session_id
         self._connected_at = now_iso()
@@ -132,12 +134,15 @@ class BrowserBridge:
         if self._socket is not socket:
             return
         self._socket = None
-        # Fail every in-flight request loudly rather than letting the loop hang.
+        self._fail_pending("browser disconnected mid-request")
+        await bus.emit("WS_DISCONNECTED", {"session_id": self._session_id})
+
+    def _fail_pending(self, reason: str) -> None:
+        """Fail every in-flight request loudly rather than letting the loop hang."""
         for fut in list(self._pending.values()):
             if not fut.done():
-                fut.set_exception(BridgeError("browser disconnected mid-request"))
+                fut.set_exception(BridgeError(reason))
         self._pending.clear()
-        await bus.emit("WS_DISCONNECTED", {"session_id": self._session_id})
 
     # -- inbound ------------------------------------------------------------
     def resolve(self, req_id: str, payload: Dict[str, Any]) -> None:

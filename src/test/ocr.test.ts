@@ -86,7 +86,7 @@ describe('background script drives the offscreen document correctly', () => {
   })
 
   it('only runs OCR on the ALREADY-REDACTED screenshot, never the raw capture', () => {
-    const idx = bg.indexOf('const ocr = await runOcr(shot.screenshot)')
+    const idx = bg.indexOf('const verify = await checkMasking(shot.screenshot)')
     expect(idx).toBeGreaterThan(-1)
     // The redaction call must appear before the OCR call in the same block.
     const redactIdx = bg.indexOf('const shot = await captureRedacted(')
@@ -94,9 +94,6 @@ describe('background script drives the offscreen document correctly', () => {
     expect(redactIdx).toBeLessThan(idx)
   })
 
-  it('degrades gracefully when OCR fails, instead of failing the whole observation', () => {
-    expect(bg).toContain('obs.ocr_regions = ocr.ok ? verify.regions : []')
-  })
 })
 
 describe('VERIFY: re-OCR the redacted screenshot and fail closed on any leak', () => {
@@ -143,10 +140,35 @@ describe('VERIFY: re-OCR the redacted screenshot and fail closed on any leak', (
     expect(res.kinds).toContain('CARD')
   })
 
-  it('runs verify on every OCR pass and withholds the screenshot on a leak', () => {
-    expect(bg).toContain('const verify = ocr.ok ? verifyRedaction(ocr.regions)')
-    expect(bg).toContain('if (verify.leaked) {')
-    expect(bg).toContain('obs.screenshot = null')
+  it('withholds the screenshot when the check finds a leak or cannot run', () => {
+    expect(bg).toMatch(/if \(verify\.problem\) \{\s*obs\.screenshot = null/)
+  })
+
+  // The real checkMasking(), with only the OCR engine replaced.
+  function checkWith(ocr: object): Promise<{ leaked: boolean; kinds: string[]; regions: object[]; problem: string | null }> {
+    const start = bg.indexOf('const LEAK_CHECK_PATTERNS = [')
+    const end = bg.indexOf('// ----', bg.indexOf('async function checkMasking('))
+    return new Function('runOcr', `${bg.slice(start, end)}; return checkMasking('jpeg')`)(async () => ocr)
+  }
+
+  it('catches a number that OCR read as separate words', async () => {
+    const words = ['4111', '1111', '1111', '1111'].map((text) => ({ text }))
+    const res = await checkWith({ ok: true, regions: words, lines: [{ text: '4111 1111 1111 1111' }] })
+    expect(res.kinds).toContain('CARD')
+    expect(res.problem).toContain('CARD')
+    expect(res.regions).toEqual([])
+  })
+
+  it('fails closed when OCR could not run', async () => {
+    const res = await checkWith({ ok: false, error: 'no worker' })
+    expect(res.problem).toContain('no worker')
+    expect(res.leaked).toBe(false)
+  })
+
+  it('lets a clean screenshot through', async () => {
+    const res = await checkWith({ ok: true, regions: [{ text: 'Submit' }], lines: [{ text: 'Submit form' }] })
+    expect(res.problem).toBeNull()
+    expect(res.regions).toEqual([{ text: 'Submit' }])
   })
 
   it('reports the leak as its own distinct, greppable event', () => {

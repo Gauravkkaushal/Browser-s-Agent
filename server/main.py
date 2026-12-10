@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
@@ -327,7 +327,14 @@ class CredentialEntry(BaseModel):
     fields: Dict[str, str]
 
 
-@app.get("/credentials")
+def _local_only(request: Request) -> None:
+    """One vault per machine: anyone who can reach a hosted server can mint a token,
+    so only the machine the vault lives on may read or change it."""
+    if request.client is None or request.client.host not in ("127.0.0.1", "::1"):
+        raise HTTPException(status_code=403, detail="credentials are only available on this machine")
+
+
+@app.get("/credentials", dependencies=[Depends(_local_only)])
 async def list_credentials():
     """Slot names and their site bindings. Never any values."""
     from .vault import VAULT_PATH, vault
@@ -335,7 +342,7 @@ async def list_credentials():
     return {"file": str(VAULT_PATH), "slots": vault.describe()}
 
 
-@app.post("/credentials")
+@app.post("/credentials", dependencies=[Depends(_local_only)])
 async def save_credential(entry: CredentialEntry):
     from .vault import VAULT_PATH, vault
     name = entry.name.strip()
@@ -362,7 +369,7 @@ async def save_credential(entry: CredentialEntry):
     return {"ok": True, "slots": vault.describe()}
 
 
-@app.delete("/credentials/{name}")
+@app.delete("/credentials/{name}", dependencies=[Depends(_local_only)])
 async def delete_credential(name: str):
     from .vault import VAULT_PATH, vault
     if not VAULT_PATH.exists():
