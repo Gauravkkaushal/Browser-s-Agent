@@ -1,5 +1,5 @@
 # Pinned for reproducible installs; Dependabot proposes updates weekly and CI tests them.
-fastapi==0.165.1
+fastapi==0.165.2
 uvicorn[standard]==0.55.0
 websockets==17.4
 pydantic==2.14.4
@@ -7,4 +7,4 @@ httpx==0.29.0
 python-dotenv==1.2.4
 # Chrome renders PDFs in a plugin document with no text in the DOM;
 # reading one means parsing the file itself.
-pypdf==7.2.0
+pypdf==7.3.0
