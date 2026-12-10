@@ -47,11 +47,11 @@ def extract_pdf_text(data_b64: str) -> Dict[str, Any]:
     if getattr(reader, "is_encrypted", False):
         # An empty password opens a surprising number of "protected" files.
         try:
-            reader.decrypt("")
+            opened = reader.decrypt("")
         except Exception:  # noqa: BLE001
-            raise DocumentError(
-                "this PDF is password-protected, so its text cannot be read"
-            ) from None
+            opened = 0
+        if not opened:  # pypdf reports a wrong password, it does not raise
+            raise DocumentError("this PDF is password-protected, so its text cannot be read")
 
     parts = []
     pages_read = 0

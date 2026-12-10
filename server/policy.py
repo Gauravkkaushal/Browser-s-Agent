@@ -194,7 +194,9 @@ def evaluate(action: ActionProposal, observation: Optional[Observation]) -> Poli
     # The one carve-out is a plain search box: submitting a search is not
     # consequential, and treating every Enter as high-risk would mean asking a
     # human to approve typing a query into Google.
-    if verb == "keypress" and (action.params.key_combo or "").strip().lower() == "enter":
+    # Ctrl+Enter is how mail and chat clients send; it is Enter as far as risk goes.
+    keys = [k.strip() for k in (action.params.key_combo or "").lower().split("+")]
+    if verb == "keypress" and "enter" in keys:
         if url and HIGH_RISK_URL.search(url):
             rules.append("enter-on-high-risk-url")
         el = observation.element(action.target.element_id) if (
@@ -208,7 +210,10 @@ def evaluate(action: ActionProposal, observation: Optional[Observation]) -> Poli
         looks_like_search = bool(re.search(r"search|find|filter|\bquery\b", field_hay, re.I))
         editable = el is not None and (
             el.is_editable or el.role in ("textbox", "searchbox", "combobox", "textarea"))
-        if editable and not looks_like_search:
+        if el is not None and not editable and HIGH_RISK_NAME.search(el.name or ""):
+            # Enter on a focused button is a click on it.
+            rules.append("high-risk-control-name:" + el.name[:40])
+        elif editable and not looks_like_search:
             rules.append("enter-submits-a-field:" + (el.name or el.role)[:40])
         elif el is None and not looks_like_search:
             # No element to clear this as a plain search box -- do not let

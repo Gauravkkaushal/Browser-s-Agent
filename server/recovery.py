@@ -60,7 +60,7 @@ async def attempt(obs: Observation, last_error: str, task_id: str,
     # 5. A native JS dialog is blocking script execution.
     if "dialog" in (last_error or "").lower():
         try:
-            result = await bridge.request("handle_dialog", {"accept": True}, task_id=task_id)
+            result = await bridge.request("handle_dialog", {"accept": False}, task_id=task_id)
             return {"handler": "handle-js-dialog", "result": result,
                     "detail": "dismissed a native JavaScript dialog via CDP"}
         except BridgeError as exc:

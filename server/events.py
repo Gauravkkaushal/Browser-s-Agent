@@ -66,6 +66,10 @@ class EventBus:
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self._subscribers.discard(q)
 
+    @property
+    def watched(self) -> bool:
+        return bool(self._subscribers)
+
     def replay(self, limit: int = 80) -> List[Dict[str, Any]]:
         return self._recent[-limit:]
 
@@ -125,9 +129,7 @@ class EventBus:
         if task_id:
             # Run the file write on a thread-pool worker so the event loop is
             # never blocked by disk I/O (important on slow or networked storage).
-            asyncio.create_task(
-                asyncio.to_thread(_append_audit, task_id, env)
-            )
+            asyncio.get_running_loop().run_in_executor(None, _append_audit, task_id, env)
         return env
 
 
@@ -159,12 +161,14 @@ def _append_audit(task_id: str, env: Dict[str, Any]) -> None:
         digest = hashlib.sha256((prev + canonical).encode("utf-8")).hexdigest()
         stripped["audit_prev_hash"] = prev
         stripped["audit_hash"] = digest
+        # Written under the same lock: lines that land in another order than they
+        # were chained in look exactly like tampering.
+        try:
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(stripped, ensure_ascii=False) + "\n")
+        except OSError:
+            return
         _last_hash[task_id] = digest
-    try:
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(stripped, ensure_ascii=False) + "\n")
-    except OSError:
-        pass
 
 
 def audit_path(task_id: str) -> Path:

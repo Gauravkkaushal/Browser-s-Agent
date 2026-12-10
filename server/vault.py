@@ -7,8 +7,8 @@ from every event, every log line and the audit file.
 
 Two hard rules, both enforced here rather than by prompting:
 
-  1. A slot is bound to a site. `match_url` must appear in the page's URL or the
-     fill is refused. A page that talks the agent into filling the college
+  1. A slot is bound to a site. The page must be on `match_url`'s host (or a
+     subdomain of it) or the fill is refused. A page that talks the agent into filling the college
      password cannot get it unless it is genuinely on the college domain.
   2. Values never travel to a model, and never enter the event bus.
 
@@ -126,12 +126,27 @@ class Vault:
                 "will never be filled" % entry_name
             )
         host = (urlparse(url).hostname or "").lower()
-        if match not in host and match not in url.lower():
+        if not _on_site(match, url):
             raise VaultError(
                 "refusing to fill %s here: it is registered for %r but the page is "
                 "%s" % (slot, match, host or url[:60])
             )
         return entry["fields"][field]
+
+
+def _on_site(match: str, url: str) -> bool:
+    """Is `url` on the site a credential is bound to? Compares hosts, never substrings:
+    evil.example/?lms.kiet.edu and lms.kiet.edu.evil.example are not lms.kiet.edu."""
+    bound = urlparse(match if "://" in match else "//" + match)
+    page = urlparse(url)
+    host = (page.hostname or "").lower()
+    site = bound.hostname
+    return (
+        bool(site)
+        and (host == site or host.endswith("." + site))
+        and (bound.port is None or bound.port == page.port)
+        and page.path.lower().startswith(bound.path.rstrip("/"))
+    )
 
 
 def _is_secret(field: str) -> bool:
