@@ -148,7 +148,7 @@ gate("G7 content script has no direct path to the server", g7,
 # extension package, never fetched from a CDN, so recognition genuinely works
 # offline instead of silently depending on a network call nobody promised.
 redact_idx = bg.find("const shot = await captureRedacted(")
-ocr_idx = bg.find("const verify = await verifyScreenshot(shot.screenshot)")
+ocr_idx = bg.find("const verify = await checkMasking(shot.screenshot)")
 g8_order = redact_idx != -1 and ocr_idx != -1 and redact_idx < ocr_idx
 
 offscreen = read(ROOT / "public" / "offscreen.js")
@@ -161,7 +161,7 @@ g8_local = (
 )
 g8 = g8_order and g8_local
 gate("G8 OCR reads only the redacted screenshot, fully offline", g8,
-     "verifyScreenshot() (OCR) is called after captureRedacted() in the same observe handler, and "
+     "checkMasking() (OCR) is called after captureRedacted() in the same observe handler, and "
      "offscreen.js/offscreen.html reference no http(s) URL -- every model/engine file "
      "is loaded via chrome.runtime.getURL('tesseract/...') from inside the package"
      if g8 else "OCR ordering or offline loading could not be verified in source")

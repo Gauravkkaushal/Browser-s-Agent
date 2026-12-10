@@ -519,7 +519,7 @@ function verifyRedaction(regions) {
  * OCR the redacted screenshot and check it. Reads whole lines as well as words:
  * "4111 1111 1111 1111" is four harmless words and one very visible card number.
  */
-async function verifyScreenshot(screenshot) {
+async function checkMasking(screenshot) {
   const ocr = await runOcr(screenshot)
   if (!ocr.ok) return { ocr: ocr, leaked: false, kinds: [], regions: [], problem: 'on-device OCR could not check the redaction (' + ocr.error + ')' }
   const words = verifyRedaction(ocr.regions)
@@ -1077,7 +1077,7 @@ async function handleBridgeRequest(payload) {
         // black rectangles by this point, so nothing masked can be read back
         // out through the text layer.
         if (shot.ok) {
-          const verify = await verifyScreenshot(shot.screenshot)
+          const verify = await checkMasking(shot.screenshot)
           const ocr = verify.ocr
           obs.ocr_regions = verify.regions
           obs.ocr_error = ocr.ok ? null : ocr.error
@@ -1284,7 +1284,7 @@ async function handleBridgeRequest(payload) {
       }
       const shot = await captureRedacted(tabId, boxes, viewport)
       if (!shot.ok) return { ok: false, error: shot.error }
-      const { problem } = await verifyScreenshot(shot.screenshot)
+      const { problem } = await checkMasking(shot.screenshot)
       return problem ? { ok: false, error: problem + '; screenshot withheld' } : { ok: true, result: shot }
     }
 

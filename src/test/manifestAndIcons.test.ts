@@ -47,6 +47,13 @@ describe('extension manifest', () => {
     expect(tokens).not.toContain('*')
   })
 
+  it('keeps page scripts in files, because that CSP blocks inline ones', () => {
+    for (const page of ['public/permission.html', 'public/offscreen.html', 'index.html']) {
+      const html = fs.readFileSync(path.resolve(__dirname, '../..', page), 'utf8')
+      expect(html, page).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/)
+    }
+  })
+
   it('ships both agent scripts', () => {
     for (const f of ['agent-content.js', 'agent-background.js']) {
       expect(fs.existsSync(path.resolve(__dirname, '../../public', f))).toBe(true)

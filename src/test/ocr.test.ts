@@ -86,7 +86,7 @@ describe('background script drives the offscreen document correctly', () => {
   })
 
   it('only runs OCR on the ALREADY-REDACTED screenshot, never the raw capture', () => {
-    const idx = bg.indexOf('const verify = await verifyScreenshot(shot.screenshot)')
+    const idx = bg.indexOf('const verify = await checkMasking(shot.screenshot)')
     expect(idx).toBeGreaterThan(-1)
     // The redaction call must appear before the OCR call in the same block.
     const redactIdx = bg.indexOf('const shot = await captureRedacted(')
@@ -144,11 +144,11 @@ describe('VERIFY: re-OCR the redacted screenshot and fail closed on any leak', (
     expect(bg).toMatch(/if \(verify\.problem\) \{\s*obs\.screenshot = null/)
   })
 
-  // The real verifyScreenshot(), with only the OCR engine replaced.
+  // The real checkMasking(), with only the OCR engine replaced.
   function checkWith(ocr: object): Promise<{ leaked: boolean; kinds: string[]; regions: object[]; problem: string | null }> {
     const start = bg.indexOf('const LEAK_CHECK_PATTERNS = [')
-    const end = bg.indexOf('// ----', bg.indexOf('async function verifyScreenshot('))
-    return new Function('runOcr', `${bg.slice(start, end)}; return verifyScreenshot('jpeg')`)(async () => ocr)
+    const end = bg.indexOf('// ----', bg.indexOf('async function checkMasking('))
+    return new Function('runOcr', `${bg.slice(start, end)}; return checkMasking('jpeg')`)(async () => ocr)
   }
 
   it('catches a number that OCR read as separate words', async () => {
